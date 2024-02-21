@@ -85,7 +85,8 @@ Future<List<TodoModel>> getAllTodos() async{
   
     final ApiBaseResponse response = await apiBaseHelper
         .get(API.TODO );
- 
+
+    //this handle when server sends error flag
     if (response.error == true) {
          Fluttertoast.showToast(
         msg: response.message ?? "Unable to get", toastLength: Toast.LENGTH_LONG);
@@ -97,4 +98,153 @@ Future<List<TodoModel>> getAllTodos() async{
   return _todos;
   }
 ```
-**Note:** endpoints are typically different file like API.dart. For showing error message, we are using FlutterToast.
+**Note:** endpoints are typically different file like API.dart. For showing error message, we are using FlutterToast. When we are using **FutureBuilder** in UI, try-catch block may be skipped for get requests. FutureBuilder can handle error. We will see that soon.
+
+## Step 3: UI screen
+* We are using a **FutureBuilder** to render list as per API call.
+* Our screen has two filter. Always try to use **enum** as filter state.
+* We have refresh function that syncs with selected filter.
+* Always use a key where filtering & sorting are used. Try not to use UniqueKey() as it will render in every build.
+
+**Note:** In this example UI is kept as less as possible to understand codes easily
+```
+// Using enhanched enum for filtering
+// this way we can add aditional data with enum
+
+enum TodoStatusFilter{
+  Completed("Finished"),
+  NotCompleted("Remaining")
+   ;
+  const TodoStatusFilter(this.label);
+  final String label;
+}
+class MyHomePage extends StatefulWidget {
+  final String title;
+
+  const MyHomePage({
+    super.key,
+    required this.title,
+  });
+
+  @override
+  State<MyHomePage> createState() => _MyHomePageState();
+}
+
+class _MyHomePageState extends State<MyHomePage> {
+
+Future<List<TodoModel>>? _todoListFuture;
+TodoStatusFilter _selectedStatusFilter = TodoStatusFilter.Completed;
+ 
+  @override
+  void initState() {
+    super.initState();
+    // fetching data at initial    
+      getData();
+    
+  }
+  //Abstracting data fetching, setState is not needed when called in initState
+  getData(){
+    _todoListFuture = TodoRepository().getAllTodos();
+  }
+  
+ //When we have to refresh screen   
+  refresh(){
+    setState(){
+       getData();
+    }
+  }
+  
+  //this handles all filtering and sorting
+  List<TodoModel> filterData(List<TodoModel> source){
+    List<TodoModel> _temp = [];
+   //filter as per status
+    switch(_selectedStatusFilter){
+      case TodoStatusFilter.Completed:
+        _temp = source.where((e)=>e.completed==true).toList();
+      break;
+       case TodoStatusFilter.NotCompleted:
+          _temp = source.where((e)=>e.completed==false).toList();
+      break;
+      
+    }
+    return _temp;
+    
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title),
+      ),
+      body:FutureBuilder(
+      // Don't call Future here, pass a future variable 
+      // otherwise Future call(API call) will happen in every build
+      future: _todoListFuture,
+      builder: (context, snapshot) {
+                  switch (snapshot.connectionState) {
+            case ConnectionState.none:
+            case ConnectionState.active:
+            case ConnectionState.waiting:
+              return CircularProgressIndicator();
+            case ConnectionState.done:
+              
+                if (snapshot.hasError){
+                  return Text("Something went wrong");
+                }
+                // This holds alll data                  
+                final List<TodoModel> _todos = snapshot.data!;
+                //This helps to render as per filter & sort                 
+                final List<TodoModel> _renderingList = filterData(_todos);
+              return Column(
+              children: [
+                Row(
+                children: [
+                  Text("Total todos: ${_todos.length}"),
+                  SizedBox(width:10),
+                  Text("Showing: ${_renderingList.length}")
+                ],
+                ),
+                Row(
+                children: TodoStatusFilter.values.map((e)=>ChoiceChip(
+                  label: Text(e.label),
+                  selected:_selectedStatusFilter==e ,
+                  onSelected: (value){
+                    if(value == true)
+                    setState(() {
+                      
+                      _selectedStatusFilter = e;
+                    });
+                  },
+                )).toList(),
+                )
+                ,
+                //ListView has lazy loading by default, 
+                // to use it properly give it a bounded height
+                // and do not use shrinkwrap inside singlechildscrollview
+                Expanded(
+                child: 
+                  _renderingList.isEmpty ?Center(child: Text("Empty list"),) :
+                  ListView.builder(
+                itemCount:_renderingList.length ,
+                itemBuilder: (context, index) {
+                  final _singleTodo  = _renderingList[index];
+                  return ListTile(
+                  //Always a key where filtering & sorting are used
+                    key: _singleTodo.id != null ? ValueKey(_singleTodo.id):UniqueKey(),
+                    leading: Text("${index+1}"),
+                    title: Text(_singleTodo.title ?? ""),
+                    subtitle: Text("Completed: ${_singleTodo.completed}"),
+                  );
+                },
+                ),)
+              ],
+              );
+          
+          }
+      },)
+      
+    );
+  }
+}
+
+```
